@@ -262,7 +262,8 @@ function extractDomArticleLinks(html) {
  * not already known from the RSC payload.
  * @param {string} html - Listing page HTML.
  * @param {{categoryName?: string}} [options] - Keep only RSC records of this display category
- *   (e.g. "Yapay Zeka"); DOM links of records from other categories are excluded too.
+ *   (e.g. "Yapay Zeka") or without a category; DOM links of records from other categories
+ *   are excluded too.
  * @returns {Array<{url: string, slug: string, title: string|null, category: string|null,
  *   publishedAt: string|null, sourceUrl: string|null, excerpt: string|null}>}
  */
@@ -270,7 +271,7 @@ export function extractListingCandidates(html, { categoryName } = {}) {
   const rscArticles = extractRscArticles(html);
   const knownUrls = new Set(rscArticles.map((article) => article.url));
   const datedCandidates = categoryName
-    ? rscArticles.filter((article) => article.category === categoryName)
+    ? rscArticles.filter((article) => !article.category || article.category === categoryName)
     : rscArticles;
   const undatedCandidates = extractDomArticleLinks(html).filter((link) => !knownUrls.has(link.url));
   return uniqueByUrl([...datedCandidates, ...undatedCandidates]);

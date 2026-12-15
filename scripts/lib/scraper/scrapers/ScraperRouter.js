@@ -82,9 +82,9 @@ export class ScraperRouter {
   }
 
   /**
-   * When a /post/ URL fails with both scrapers, strip the /post/ prefix and
-   * retry with the canonical slug-only URL. Many nuvemmag.com articles migrated
-   * from /post/<slug>/ to /<slug>/ and the old paths return 404.
+   * When a legacy /post/ URL fails with both scrapers, strip the /post/ prefix
+   * and retry with the canonical slug-only URL: nuvemmag.com articles live at
+   * /<slug> and the old /post/<slug> paths return 404.
    */
   async _retryWithCanonicalUrl(url) {
     try {

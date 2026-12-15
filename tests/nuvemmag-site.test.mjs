@@ -270,6 +270,20 @@ test('listing: RSC objects are parsed regardless of key order', () => {
   ]);
 });
 
+test('listing: category filter keeps uncategorized RSC records', () => {
+  const records = [
+    { slug: 'kategorisiz-haber', publishedAt: '2026-12-15T10:00:00Z', title: 'Kategorisiz' },
+    { slug: 'teknoloji-haberi', publishedAt: '2026-12-15T09:00:00Z', title: 'Teknoloji', category: 'Teknoloji' },
+    { slug: 'gundem-haberi', publishedAt: '2026-12-15T08:00:00Z', title: 'Gündem', category: 'Gündem' },
+  ];
+  const payload = `5:["$","$L2f",null,{"initialArticles":${JSON.stringify(records)}}]\n`;
+  const html = `<script>self.__next_f.push([1,${JSON.stringify(payload)}])</script>`;
+  assert.deepEqual(
+    extractListingCandidates(html, { categoryName: 'Teknoloji' }).map((c) => c.slug),
+    ['kategorisiz-haber', 'teknoloji-haberi'],
+  );
+});
+
 test('listing: DOM links are an undated fallback without RSC data', () => {
   const html = `<a href="/haber-bir">Haber Bir</a><a href="/haber-bir/">tekrar</a>
     <a href="/kategori/gundem">Gündem</a><a href="https://nuvemmag.com/haber-iki">Haber İki</a>`;
