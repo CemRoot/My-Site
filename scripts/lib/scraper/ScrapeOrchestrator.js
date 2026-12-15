@@ -28,11 +28,19 @@ import {
 import { ScraperRouter } from './scrapers/ScraperRouter.js';
 import { normalizeSourceDate } from './dateUtils.js';
 import { reportScrapeFailure, flushScrapeFailures } from './sentryReporter.js';
+import { assessSourceHealth, isFallbackSelector, SOURCE_HEALTH_STATUS } from './sourceHealth.js';
 
 const CONFIG = SCRAPER_CONFIG;
 /** Recent window for stale-but-ok articles (days). Single source: SCRAPER_CONFIG.MAX_RECENT_PUBLISH_DAYS */
 const MAX_RECENT_PUBLISH_DAYS = CONFIG.MAX_RECENT_PUBLISH_DAYS ?? 3;
 const REPLAYABLE_BATCHES = new Set(['rejected', 'failed', 'deleted', 'deferred', 'skipped']);
+/**
+ * Human reason for a null detail extraction. The scraper found no article body
+ * (usually: source markup changed and no content selector matched) — it is NOT
+ * a date problem, even when it happens during unknown-date verification.
+ */
+const DETAIL_EXTRACTION_FAILED_REASON =
+  'Detail extraction failed: article content not found (source markup may have changed)';
 
 // ─── Content validation helpers ───
 
@@ -366,6 +374,9 @@ function createRunMetrics() {
     translationFailed: 0,
     saveFailed: 0,
     circuitBreakerTrips: 0,
+    detailAttempts: 0,
+    detailFailures: 0,
+    fallbackSelectorUses: 0,
   };
 }
 
@@ -390,6 +401,9 @@ function createRunReport({ mode, scraperName, sourceArtifact = null, replayStatu
       categories: CONFIG.CATEGORIES.map(({ tag, name, slug, url }) => ({ tag, name, slug, url })),
     },
     metrics: createRunMetrics(),
+    /** Count of successful detail extractions per content selector (selectorUsed). */
+    detailSelectors: {},
+    sourceHealth: null,
     categories: [],
     batches: {
       saved: [],
@@ -533,6 +547,53 @@ function finalizeRunReport(report, { scraperRouter = null, databaseCountBefore =
     metrics.staleSkipped;
   metrics.rejected += metrics.futureRejected + metrics.rejectedDateMismatch;
   metrics.failed = metrics.scrapeFailed + metrics.translationFailed + metrics.saveFailed;
+
+  report.sourceHealth = assessSourceHealth(buildSourceHealthInput(report));
+  logSourceHealth(report.sourceHealth);
+}
+
+/**
+ * Count one detail-page extraction for source-health tracking. Call only for
+ * real scrapes (not for reused prefetched articles) so ratios stay honest.
+ */
+function recordDetailOutcome(report, article) {
+  report.metrics.detailAttempts++;
+  if (!article) {
+    report.metrics.detailFailures++;
+    return;
+  }
+  if (!article.selectorUsed) return;
+  report.detailSelectors[article.selectorUsed] = (report.detailSelectors[article.selectorUsed] || 0) + 1;
+  if (isFallbackSelector(article.selectorUsed)) {
+    report.metrics.fallbackSelectorUses++;
+  }
+}
+
+function buildSourceHealthInput(report) {
+  const metrics = report.metrics;
+  // Only full scrapes run category discovery; replay/force-ingest have no listing to judge.
+  const discoveryRan = report.mode === 'scrape';
+  return {
+    detailAttempts: metrics.detailAttempts,
+    detailFailures: metrics.detailFailures,
+    fallbackSelectorUses: metrics.fallbackSelectorUses,
+    discoveredCandidates: discoveryRan ? metrics.rawDiscovered : null,
+    emptyCategories: discoveryRan
+      ? report.categories.filter(category => !category.discovered).map(category => category.tag)
+      : [],
+    candidates: metrics.uniqueCandidates,
+    undatedCandidates: metrics.unknownCandidates,
+  };
+}
+
+function logSourceHealth(health) {
+  if (health.status === SOURCE_HEALTH_STATUS.OK) {
+    console.log('🩺 Source health: ok');
+    return;
+  }
+  const icon = health.status === SOURCE_HEALTH_STATUS.LAYOUT_CHANGED ? '🚨' : '⚠️';
+  console.warn(`${icon} Source health: ${health.status}`);
+  health.reasons.forEach(reason => console.warn(`   • [${reason.code}] ${reason.message}`));
 }
 
 async function persistRunReport(report, label) {
@@ -617,14 +678,16 @@ async function verifyUnknownCandidates(candidates, agents, runReport) {
     console.log(`🕵️  [${candidate.category}] Verifying unknown-date candidate: ${urlLabel}`);
 
     const article = await agents.detail.extract(candidate.url);
+    recordDetailOutcome(runReport, article);
     if (!article) {
       runReport.metrics.scrapeFailed++;
       incrementCategoryStat(runReport.categories, candidate.category, 'failed');
       recordRunBatch(runReport, 'failed', {
         url: candidate.url,
         category: candidate.category,
+        // Stage/reasonCode kept as UNKNOWN_DATE_VERIFICATION_FAILED for artifact compatibility.
         stage: 'unknown_date_verification',
-        reason: 'scrapeArticleDetails returned null during unknown-date verification',
+        reason: `${DETAIL_EXTRACTION_FAILED_REASON} — publish date could not be verified`,
       });
       continue;
     }
@@ -769,6 +832,7 @@ async function processArticleQueue(articleQueue, agents, runReport, options = {}
     }
 
     const article = await agents.detail.extract(url, prefetchedArticle);
+    if (!prefetchedArticle) recordDetailOutcome(runReport, article);
 
     if (!article) {
       runReport.metrics.scrapeFailed++;
@@ -778,7 +842,7 @@ async function processArticleQueue(articleQueue, agents, runReport, options = {}
         url,
         category,
         stage: 'scrape',
-        reason: 'scrapeArticleDetails returned null',
+        reason: DETAIL_EXTRACTION_FAILED_REASON,
         consecutiveFailures,
         replayBatch,
         replayReason,
@@ -1529,12 +1593,13 @@ async function forceIngestUrls(urls, argv = process.argv) {
     console.log(`📰 [Force] Processing: ${url}`);
 
     const article = await agents.detail.extract(url);
+    recordDetailOutcome(runReport, article);
     if (!article) {
       runReport.metrics.scrapeFailed++;
       recordRunBatch(runReport, 'failed', {
         url, category: candidate.category,
         stage: 'detail_extraction',
-        reason: 'scrapeArticleDetails returned null',
+        reason: DETAIL_EXTRACTION_FAILED_REASON,
         replayBatch: candidate.replayBatch,
       });
       console.log(`❌ [Force] Failed to scrape: ${urlLabel}\n`);
