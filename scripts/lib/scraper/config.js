@@ -3,15 +3,20 @@
  */
 
 import { env } from '../config.js';
+import { categoryListingUrl } from './source/nuvemmagSite.js';
 
 export const SCRAPER_CONFIG = {
+  /**
+   * `sourceCategory` is the category's display name on NuvemMag; it matches the
+   * `category` field of listing (RSC) records and RSS items.
+   */
   CATEGORIES: [
-    { name: 'AI Applications', slug: 'yapay-zeka-uygulamalari', url: 'https://nuvemmag.com/category/yapay-zeka-uygulamalari', tag: 'AI Applications' },
-    { name: 'Artificial Intelligence', slug: 'yapay-zeka', url: 'https://nuvemmag.com/category/yapay-zeka', tag: 'AI' },
-    { name: 'Technology', slug: 'teknoloji', url: 'https://nuvemmag.com/category/teknoloji', tag: 'Tech' },
-    { name: 'Agenda', slug: 'gundem', url: 'https://nuvemmag.com/category/gundem', tag: 'News' },
-    { name: 'Sustainability', slug: 'surdurulebilirlik', url: 'https://nuvemmag.com/category/surdurulebilirlik', tag: 'Sustainability' },
-    { name: 'Science & World', slug: 'bilim-ve-dunya', url: 'https://nuvemmag.com/category/bilim-ve-dunya', tag: 'Science' },
+    { name: 'AI Applications', slug: 'yapay-zeka-uygulamalari', sourceCategory: 'Yapay Zeka Uygulamaları', url: categoryListingUrl('yapay-zeka-uygulamalari'), tag: 'AI Applications' },
+    { name: 'Artificial Intelligence', slug: 'yapay-zeka', sourceCategory: 'Yapay Zeka', url: categoryListingUrl('yapay-zeka'), tag: 'AI' },
+    { name: 'Technology', slug: 'teknoloji', sourceCategory: 'Teknoloji', url: categoryListingUrl('teknoloji'), tag: 'Tech' },
+    { name: 'Agenda', slug: 'gundem', sourceCategory: 'Gündem', url: categoryListingUrl('gundem'), tag: 'News' },
+    { name: 'Sustainability', slug: 'surdurulebilirlik', sourceCategory: 'Sürdürülebilirlik', url: categoryListingUrl('surdurulebilirlik'), tag: 'Sustainability' },
+    { name: 'Science & World', slug: 'bilim-ve-dunya', sourceCategory: 'Bilim ve Dünya', url: categoryListingUrl('bilim-ve-dunya'), tag: 'Science' },
   ],
   FIRECRAWL_API_KEY: env.FIRECRAWL_API_KEY,
   GROQ_API_KEY: env.GROQ_API_KEY,
@@ -23,11 +28,11 @@ export const SCRAPER_CONFIG = {
    */
   MAX_ARTICLES_PER_CATEGORY: 25,
   /**
-   * Number of archive pages to check per category. Set to 2 so articles that
-   * appear below the first ~17 posts on the category listing are still discovered.
-   * Keep low to control Firecrawl credit usage.
+   * Number of listing pages fetched per category. Kept at 1: the Next.js site's
+   * `?page=2` returns the same HTML as page 1 (pagination is client-side), and
+   * each listing already embeds ~60 dated articles in its RSC payload.
    */
-  CATEGORY_ARCHIVE_MAX_PAGES: 2,
+  CATEGORY_ARCHIVE_MAX_PAGES: 1,
   /**
    * Publish/discovery dates older than this (calendar days) are skipped — aligns
    * with "top of feed" scraping. Widened to 5 days so articles missed in a

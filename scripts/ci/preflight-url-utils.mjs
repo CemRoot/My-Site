@@ -1,54 +1,29 @@
 /**
  * URL helpers shared by tech-news-preflight (and tests). No side effects on import.
+ * NuvemMag URL rules live in the site adapter; this module only re-exposes them.
  */
 
-const BLOCKED_SLUGS = new Set([
-  'hesabim', 'my-account', 'giris', 'login', 'kayit', 'register',
-  'sepet', 'cart', 'checkout', 'odeme', 'wp-admin', 'wp-login',
-  'wp-register', 'feed', 'rss', 'sitemap', 'robots', 'favicon',
-  'iletisim', 'contact', 'hakkimizda', 'about', 'gizlilik',
-  'privacy', 'terms', 'kvkk', 'cerez', 'cookie', 'yazarlar',
-  'author', 'profil', 'profile', 'ayarlar', 'settings',
-  'abone', 'subscribe', 'newsletter', 'search', 'ara', 'category',
-]);
+import {
+  extractListingCandidates,
+  isArticleUrl,
+  normalizeArticleUrl,
+} from '../lib/scraper/source/nuvemmagSite.js';
 
-export function isArticleUrl(href) {
-  if (!href || !href.includes('nuvemmag.com/')) return false;
-  try {
-    const { pathname } = new URL(href);
-    const clean = pathname.replace(/\/$/, '');
-    const parts = clean.split('/').filter(Boolean);
-    if (parts.length === 0) return false;
-    if (parts.some(p => BLOCKED_SLUGS.has(p))) return false;
-    if (/\.(jpg|jpeg|png|gif|svg|css|js|xml|json|pdf)$/i.test(clean)) return false;
-    if (/^\/wp-content/i.test(clean)) return false;
-    return /^\/[a-z0-9][a-z0-9%-]*\/?$/i.test(clean) || /^\/post\/[a-z0-9-]+\/?$/i.test(clean);
-  } catch {
-    return false;
-  }
+export { isArticleUrl, normalizeArticleUrl };
+
+function publishedTime(candidate) {
+  return candidate.publishedAt ? Date.parse(candidate.publishedAt) : -Infinity;
 }
 
-export function normalizeArticleUrl(url) {
-  try {
-    const u = new URL(url);
-    u.hash = '';
-    u.search = '';
-    let path = u.pathname.replace(/\/+$/, '');
-    if (!path) path = '';
-    u.pathname = path || '/';
-    return u.toString();
-  } catch {
-    return String(url).replace(/[?#].*$/, '').replace(/\/+$/, '');
-  }
-}
-
+/**
+ * Canonical article URLs found on a listing page (relative or absolute links and the
+ * embedded RSC records), newest first; undated links follow in page order.
+ * @param {string} html
+ * @returns {string[]}
+ */
 export function extractArticleUrlsFromHtml(html) {
-  const found = new Set();
-  const re = /\bhref\s*=\s*["'](https?:\/\/(?:www\.)?nuvemmag\.com\/[^"'#?]+)/gi;
-  let m;
-  while ((m = re.exec(html)) !== null) {
-    const href = m[1];
-    if (isArticleUrl(href)) found.add(normalizeArticleUrl(href));
-  }
-  return [...found];
+  return extractListingCandidates(html)
+    .map((candidate, index) => ({ candidate, index }))
+    .sort((a, b) => (publishedTime(b.candidate) - publishedTime(a.candidate)) || (a.index - b.index))
+    .map(({ candidate }) => candidate.url);
 }

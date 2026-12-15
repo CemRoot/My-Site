@@ -24,8 +24,9 @@ name: Scrape Tech News
 # - concurrency — aynı dalda üst üste tam scraper; cancel-in-progress false = yarım kalan
 #   koşuyu bilinçli olarak iptal etmez (veri tutarlılığı / rapor için).
 # - Preflight (scripts/ci/tech-news-preflight.mjs): yalnızca schedule tetiklerinde
-#   çalışır; sadece fetch + Supabase REST (Firecrawl/Groq yok). Örneklenen başlık
-#   URL’leri DB’de varsa npm ci + tam scrape atlanır → maliyet düşer.
+#   çalışır; sadece fetch + Supabase REST (Firecrawl/Groq yok). Liste sayfalarını
+#   NuvemMag site adaptörüyle (cheerio) ayrıştırdığı için npm ci'den sonra koşar.
+#   Örneklenen başlık URL’leri DB’de varsa tam scrape atlanır → maliyet düşer.
 # - workflow_dispatch: preflight zorla "proceed" (tam koşu); manuel müdahale her zaman
 #   tam pipeline ister.
 #
@@ -84,6 +85,10 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # Preflight parses listings with the site adapter (cheerio), so dependencies come first.
+      - name: 📦 Install dependencies
+        run: npm ci
+
       - name: 🚦 Preflight (headline sample vs DB; no Firecrawl/Groq)
         id: gate
         env:
@@ -93,10 +98,6 @@ jobs:
           TECH_NEWS_PREFLIGHT_FORCE_PROCEED: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_preflight == false && '1' || '0' }}
           TECH_NEWS_FORCE_URLS: ${{ inputs.force_urls }}
         run: node scripts/ci/tech-news-preflight.mjs
-
-      - name: 📦 Install dependencies
-        if: steps.gate.outputs.proceed == 'true'
-        run: npm ci
 
       # Fails fast (before any Firecrawl credit is spent) when Groq has retired a
       # model the cascade depends on — the 2026-08-16 llama decommission was only
@@ -210,7 +211,7 @@ jobs:
       - name: ⏭️ Skipped full scrape (preflight)
         if: success() && steps.gate.outputs.proceed != 'true'
         run: |
-          echo "Preflight skipped Firecrawl/Groq/npm ci: reason=${{ steps.gate.outputs.reason }}"
+          echo "Preflight skipped Firecrawl/Groq: reason=${{ steps.gate.outputs.reason }}"
           echo "   (scheduled run when sampled headline URLs were already in DB)"
 
       # Zamanlanmış koşularda tam scrape atlanınca da Telegram'a kısa özet gider (aksi halde "bildirim yok" sanılıyordu).
@@ -291,9 +292,19 @@ jobs:
           export TELEGRAM_MESSAGE_BODY="$MESSAGE"
           node scripts/ci/github-send-telegram.cjs
           echo "📱 Telegram bildirim gönderildi"
-      
+
+      # Runs after the Telegram summary (which already leads with the 🚨 source-layout
+      # alert), so a source markup change turns the run red instead of a green 0-save run.
+      - name: 🚨 Fail on source layout change
+        id: source_health
+        if: success() && steps.gate.outputs.proceed == 'true'
+        run: |
+          REPORT_PATH=$(ls -t artifacts/tech-news-runs/*.json 2>/dev/null | head -n 1 || true)
+          REPORT_PATH="$REPORT_PATH" node scripts/ci/check-source-health.mjs
+
+      # Skipped when only the source health gate failed: its alert went out with the summary.
       - name: 📧 Send notification on failure
-        if: failure()
+        if: failure() && steps.source_health.outcome != 'failure'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

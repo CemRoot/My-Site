@@ -1,0 +1,90 @@
+name: Scraper Source Canary
+
+# ============================================================================
+# Kaynak site (nuvemmag.com) sözleşme kontrolü
+# ============================================================================
+#
+# 2026-12'de kaynak site markup'ını sessizce değiştirdi; scraper günlerce
+# "başarılı" ama 0 kayıtlı koştu. Bu workflow iki katmanlı erken uyarı sağlar:
+#
+# - offline-tests: fixture tabanlı unit testler (ağ yok). Scraper kodu veya
+#   testler değiştiğinde PR/push'ta çalışır.
+# - live-canary: yalnızca schedule / workflow_dispatch. RSS + kategori + örnek
+#   makale sayfalarını çekip scripts/lib/scraper/source/nuvemmagSite.js
+#   parser'larıyla sözleşmeyi doğrular (Firecrawl/Groq/DB yok). İhlalde exit 1
+#   ve Telegram uyarısı.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'   # 05:17 UTC = 08:17 Turkey — scrape koşularından (13:00/15:00 UTC) önce
+  workflow_dispatch:
+    inputs:
+      articles:
+        description: 'Number of latest RSS articles to sample'
+        type: number
+        default: 5
+  pull_request:
+    paths:
+      - 'scripts/lib/scraper/**'
+      - 'scripts/ci/source-canary.mjs'
+      - 'tests/**'
+  push:
+    branches: [ main ]
+    paths:
+      - 'scripts/lib/scraper/**'
+      - 'scripts/ci/source-canary.mjs'
+      - 'tests/**'
+
+concurrency:
+  group: scraper-source-canary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    name: Offline fixture tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v7
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 📦 Install dependencies
+        run: npm ci --ignore-scripts
+
+      # Quoted so node's test runner expands the glob (a bare directory is not accepted).
+      - name: 🧪 Run unit tests
+        run: node --test 'tests/**/*.test.*'
+
+  live-canary:
+    name: Live source contract
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v7
+
+      - name: 🟢 Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 📦 Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: 🐤 Run source canary
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CANARY_ARTICLES: ${{ inputs.articles || 5 }}
+        run: node scripts/ci/source-canary.mjs --articles="${CANARY_ARTICLES}"

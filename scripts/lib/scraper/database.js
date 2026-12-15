@@ -23,7 +23,7 @@ export function extractSlugFromUrl(url) {
   if (!url) return null;
   try {
     const urlObj = new URL(url);
-    let p = urlObj.pathname.replace(/\/$/, '').replace(/^\/post/, '').replace(/^\//, '');
+    const p = urlObj.pathname.replace(/\/+$/, '').replace(/^\/post\//, '/').replace(/^\//, '');
     return p || null;
   } catch {
     return null;

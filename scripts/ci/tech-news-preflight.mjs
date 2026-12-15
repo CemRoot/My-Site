@@ -2,29 +2,24 @@
  * Cheap CI gate before Firecrawl + Groq: fetch category HTML only (no AI, no Firecrawl).
  * If every sampled headline URL already exists in tech_news_articles, skip full scrape.
  *
- * Category URLs must stay in sync with scripts/lib/scraper/config.js (SCRAPER_CONFIG.CATEGORIES).
+ * Category URLs come from scripts/lib/scraper/config.js (SCRAPER_CONFIG.CATEGORIES).
  * Sample size is intentionally small (newest-first listings; full scrape uses same idea).
  */
 
 import { appendFileSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { extractArticleUrlsFromHtml, normalizeArticleUrl } from './preflight-url-utils.mjs';
+import { SCRAPER_CONFIG } from '../lib/scraper/config.js';
+import { categoryListingUrl } from '../lib/scraper/source/nuvemmagSite.js';
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 /** @type {readonly string[]} */
-const CATEGORY_PAGE_URLS = [
-  'https://nuvemmag.com/category/yapay-zeka-uygulamalari/',
-  'https://nuvemmag.com/category/yapay-zeka/',
-  'https://nuvemmag.com/category/teknoloji/',
-  'https://nuvemmag.com/category/gundem/',
-  'https://nuvemmag.com/category/surdurulebilirlik/',
-  'https://nuvemmag.com/category/bilim-ve-dunya/',
-];
+const CATEGORY_PAGE_URLS = SCRAPER_CONFIG.CATEGORIES.map(({ slug }) => categoryListingUrl(slug));
 
 function urlVariants(url) {
-  const base = normalizeArticleUrl(url);
+  const base = normalizeArticleUrl(url) || url;
   const out = new Set([url, base]);
   try {
     const u = new URL(base);
