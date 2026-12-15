@@ -292,9 +292,19 @@ jobs:
           export TELEGRAM_MESSAGE_BODY="$MESSAGE"
           node scripts/ci/github-send-telegram.cjs
           echo "📱 Telegram bildirim gönderildi"
-      
+
+      # Runs after the Telegram summary (which already leads with the 🚨 source-layout
+      # alert), so a source markup change turns the run red instead of a green 0-save run.
+      - name: 🚨 Fail on source layout change
+        id: source_health
+        if: success() && steps.gate.outputs.proceed == 'true'
+        run: |
+          REPORT_PATH=$(ls -t artifacts/tech-news-runs/*.json 2>/dev/null | head -n 1 || true)
+          REPORT_PATH="$REPORT_PATH" node scripts/ci/check-source-health.mjs
+
+      # Skipped when only the source health gate failed: its alert went out with the summary.
       - name: 📧 Send notification on failure
-        if: failure()
+        if: failure() && steps.source_health.outcome != 'failure'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
