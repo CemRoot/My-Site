@@ -19,6 +19,8 @@ export const TECH_NEWS_API_BASE = '/api/tech-news';
 export const PROJECT_URLS = {
   deepfakeGithub: 'https://github.com/CemRoot/deepfake-detection-streamlit',
   deepfakeDemo: 'https://deepfake-detection-app-4ogcgzlgv7n9yuncblpz2r.streamlit.app/',
+  irishLegalAssistant: 'https://chatgpt.com/plugins/plugin_asdk_app_6addd2d4fe608191a2e8fe628bd75048',
+  /** v1 (Custom GPT), kept for reference; superseded by irishLegalAssistant. */
   irelandExpatAssistant: 'https://chatgpt.com/g/g-693c3f003b308191a3aa51cf1e75e47e-ireland-expat-assistant',
   youtubeAiSummarizerStore:
     'https://chromewebstore.google.com/detail/youtube-ai-summarizer/dkbgkfeobjailmeiaidmapifohkjpgji?authuser=0&hl=en',

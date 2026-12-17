@@ -24,7 +24,7 @@ This site is the canonical source for Cem Koyluoglu's professional profile, skil
 
 - [DeepFake Detection Framework](https://cemkoyluoglu.tech/work/deepfake-detection-framework): MSc dissertation, Attention-Enhanced EfficientNetB7, 97% accuracy on 10,000+ synthetic images
 - [YouTube AI Summarizer](https://cemkoyluoglu.tech/work/youtube-ai-summarizer): Open-source Chrome extension with transcript-grounded chat
-- [Ireland Expat Assistant](https://cemkoyluoglu.tech/work/ireland-expat-assistant): Custom GPT grounded in official Irish documents
+- [Irish Legal Assistant](https://cemkoyluoglu.tech/work/ireland-expat-assistant): v2.0 of Ireland Expat Assistant, a ChatGPT plugin with its own MCP server for source-first Irish legal research
 - [Automated AI News Pipeline](https://cemkoyluoglu.tech/work/ai-news-pipeline): LLM cascade with quality gates behind this site's Tech News
 - [Automated Data Analysis System](https://cemkoyluoglu.tech/work/automated-data-analysis-system)
 - [Customer Dashboard Platform](https://cemkoyluoglu.tech/work/customer-dashboard-platform)

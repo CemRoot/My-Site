@@ -199,7 +199,12 @@ export function SkillPage() {
   );
 }
 
-const LINK_LABEL: Record<string, string> = { github: 'Source code on GitHub', demo: 'Live demo', site: 'See it live' };
+const LINK_LABEL: Record<string, string> = {
+  github: 'Source code on GitHub',
+  demo: 'Live demo',
+  site: 'See it live',
+  legacy: 'Previous version',
+};
 
 export function WorkPage() {
   const { slug = '' } = useParams<{ slug: string }>();
