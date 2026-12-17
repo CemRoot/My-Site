@@ -57,7 +57,7 @@ This repository is the source of [cemkoyluoglu.tech](https://cemkoyluoglu.tech).
 |---|---|
 | [**DeepFake Detection Framework**](https://cemkoyluoglu.tech/work/deepfake-detection-framework) | MSc dissertation. Attention-enhanced EfficientNetB7, **~97 % accuracy** on 10K+ synthetic images, compared against CNN/SVM/RF baselines, with a real-time Streamlit demo. |
 | [**YouTube AI Summarizer**](https://cemkoyluoglu.tech/work/youtube-ai-summarizer) | Published on the **Chrome Web Store**. Summaries, deep analysis, transcript-grounded chat and a two-host AI podcast mode, in 20+ languages, bring-your-own-key. |
-| [**Ireland Expat Assistant**](https://cemkoyluoglu.tech/work/ireland-expat-assistant) | Custom GPT that answers from official documents on visas/IRP, Irish tax (PAYE/PRSI/USC), HSE and citizenship. |
+| [**Irish Legal Assistant**](https://cemkoyluoglu.tech/work/ireland-expat-assistant) | **v2.0** of Ireland Expat Assistant: a ChatGPT plugin with its own MCP server for source-first research on Irish law (employment, housing, tax, immigration, courts and more). v1 was a Custom GPT. |
 | [**Automated AI News Pipeline**](https://cemkoyluoglu.tech/work/ai-news-pipeline) | The system in this repository (details below). |
 | [**Automated Data Analysis System**](https://cemkoyluoglu.tech/work/automated-data-analysis-system) | Python/Pandas pipelines that cut manual processing by **60 %**. |
 | [**Customer Dashboard Platform**](https://cemkoyluoglu.tech/work/customer-dashboard-platform) | Django + Oracle dashboards for **100+ customers**, with a **40 %** ETL efficiency gain. |
