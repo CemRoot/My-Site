@@ -4,6 +4,9 @@
  * sendTelegramMessage  – full-control: returns the API result, throws on error.
  * notifyTelegram       – fire-and-forget: logs but never throws.
  *
+ * Dropped connections, 5xx and 429 are retried. If Telegram accepted a message but
+ * the reply was lost, the retry can post it twice: better than losing it.
+ *
  * Usage:
  *   import { sendTelegramMessage, notifyTelegram } from './lib/telegram.js';
  *
@@ -15,6 +18,7 @@
  */
 
 import { env } from './config.js';
+import { fetchWithRetry } from './fetchWithRetry.js';
 
 const TELEGRAM_API_BASE = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
 
@@ -27,7 +31,7 @@ const TELEGRAM_API_BASE = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}
 export async function sendTelegramMessage(text, options = {}) {
   const url = `${TELEGRAM_API_BASE}/sendMessage`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithRetry(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -76,7 +80,7 @@ export async function notifyTelegram(text, options = {}) {
 export async function callTelegramApi(method, payload = {}) {
   const url = `${TELEGRAM_API_BASE}/${method}`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithRetry(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

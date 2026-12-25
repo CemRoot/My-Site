@@ -37,6 +37,7 @@
 // scripts/lib/config.js loads .env / .env.local for local runs; the registry
 // itself reads process.env directly so it stays importable from Vercel too.
 import '../lib/config.js';
+import { fetchWithRetry } from '../lib/fetchWithRetry.js';
 import { GROQ_MODEL_TIERS, GROQ_CREDENTIALS, envVarForTier } from '../../lib/groqModels.js';
 
 const MODELS_URL = 'https://api.groq.com/openai/v1/models';
@@ -63,9 +64,8 @@ class GroqCheckError extends Error {
 async function fetchAvailableModels(apiKey) {
   let res;
   try {
-    res = await fetch(MODELS_URL, {
+    res = await fetchWithRetry(MODELS_URL, {
       headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(20000),
     });
   } catch (error) {
     // No HTTP response at all: DNS, connection reset, TLS, timeout.

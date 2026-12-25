@@ -18,6 +18,7 @@
 import { execFileSync } from 'child_process';
 import { dirname, join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { fetchWithRetry } from '../lib/fetchWithRetry.js';
 import { SCRAPER_CONFIG } from '../lib/scraper/config.js';
 import { isFallbackSelector } from '../lib/scraper/sourceHealth.js';
 import {
@@ -36,7 +37,6 @@ export const MIN_CATEGORY_CANDIDATES = 1;
 export const MIN_ARTICLE_CONTENT_CHARS = 300;
 export const DEFAULT_SAMPLE_ARTICLES = 5;
 
-const FETCH_TIMEOUT_MS = 20000;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const SEND_TELEGRAM_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'github-send-telegram.cjs');
@@ -136,10 +136,9 @@ export function parseSampleSize(argv = process.argv) {
 // ─── Live run ───
 
 async function fetchText(url) {
-  const res = await fetch(url, {
+  const res = await fetchWithRetry(url, {
     headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
     redirect: 'follow',
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();

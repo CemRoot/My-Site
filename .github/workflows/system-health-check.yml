@@ -20,6 +20,7 @@ permissions:
 jobs:
   health-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     
     steps:
       - name: 📥 Checkout repository
@@ -38,6 +39,7 @@ jobs:
       # retirement that would break any of them is reported here on a schedule,
       # not discovered when that pipeline next runs.
       - name: 🤖 Verify all Groq models are still available
+        id: groq_models
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_PARSER_API_KEY: ${{ secrets.GROQ_PARSER_API_KEY }}
@@ -56,6 +58,7 @@ jobs:
         run: node scripts/ci/check-groq-models.mjs --scope=all
 
       - name: 🏥 Run system health check
+        id: health
         env:
           # Supabase
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -101,19 +104,41 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FAILED_COMPONENTS: ${{ steps.health.outputs.failed }}
+          GROQ_MODELS_OUTCOME: ${{ steps.groq_models.outcome }}
+          LOG_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "❌ System health check failed!"
           CURRENT_TIME=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
-          LOG_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          
-          MESSAGE="🚨 <b>SİSTEM SAĞLIK KONTROLÜ - KRİTİK HATA</b>%0A%0A❌ Sistem sağlık kontrolü başarısız oldu%0A⏰ Zaman: ${CURRENT_TIME}%0A%0A🔍 <b>Kritik Sistem Hatası Tespit Edildi</b>%0AEn az bir sistem bileşeni düzgün çalışmıyor.%0A%0A📊 <b>Kontrol Edilmesi Gerekenler:</b>%0A• Supabase bağlantısı%0A• Firecrawl API durumu%0A• Groq AI API durumu%0A• Telegram Bot durumu%0A%0A🔗 <a href='${LOG_URL}'>Detaylı log kayıtlarını incele</a>%0A%0A<i>⚠️ Acil müdahale gerekebilir!</i>"
-          
-          curl -s --retry 4 --retry-delay 2 --retry-all-errors --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "text=${MESSAGE}" \
-            -d "parse_mode=HTML" \
-            -d "disable_web_page_preview=false" > /dev/null || true
-          
-          echo "📱 Critical error notification sent to Telegram"
-          echo "Check the logs: ${LOG_URL}"
 
+          # Say what broke. A failed checkout or npm ci means nothing was checked,
+          # which is not the same as a broken component.
+          if [ -n "$FAILED_COMPONENTS" ]; then
+            TITLE="🚨 <b>SİSTEM SAĞLIK KONTROLÜ - KRİTİK HATA</b>"
+            DETAIL="❌ Çalışmayan bileşen: <b>${FAILED_COMPONENTS}</b>"
+          elif [ "$GROQ_MODELS_OUTCOME" = "failure" ]; then
+            TITLE="🚨 <b>SİSTEM SAĞLIK KONTROLÜ - KRİTİK HATA</b>"
+            DETAIL="❌ Groq model kontrolü başarısız. Diğer bileşenler kontrol edilmedi."
+          else
+            TITLE="⚠️ <b>SİSTEM SAĞLIK KONTROLÜ TAMAMLANAMADI</b>"
+            DETAIL="❓ Kontrol çalışamadı (kurulum adımı veya script hatası). Bileşenlerin durumu bilinmiyor."
+          fi
+
+          MESSAGE="${TITLE}
+
+          ${DETAIL}
+          ⏰ Zaman: ${CURRENT_TIME}
+
+          🔗 <a href='${LOG_URL}'>Detaylı log kayıtlarını incele</a>"
+
+          if curl -sS --fail --retry 4 --retry-delay 2 --retry-all-errors --max-time 30 -o /dev/null \
+            -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MESSAGE}" \
+            -d "parse_mode=HTML" \
+            -d "disable_web_page_preview=true"; then
+            echo "📱 Critical error notification sent to Telegram"
+          else
+            echo "::warning::Alarm could not be sent to Telegram"
+          fi
+          echo "Check the logs: ${LOG_URL}"

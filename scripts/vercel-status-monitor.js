@@ -11,6 +11,7 @@
 import { parseStringPromise } from 'xml2js';
 import { supabase } from './lib/supabaseAdmin.js';
 import { sendTelegramMessage } from './lib/telegram.js';
+import { fetchWithRetry } from './lib/fetchWithRetry.js';
 
 const CONFIG = {
   VERCEL_STATUS_RSS: 'https://www.vercel-status.com/history.rss',
@@ -24,7 +25,7 @@ async function fetchVercelStatus() {
   try {
     console.log('📡 Fetching Vercel status RSS feed...');
     
-    const response = await fetch(CONFIG.VERCEL_STATUS_RSS, {
+    const response = await fetchWithRetry(CONFIG.VERCEL_STATUS_RSS, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Accept': 'application/rss+xml, application/xml, text/xml, */*'

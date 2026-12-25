@@ -5,11 +5,27 @@
  * Can be run manually or as a scheduled job
  */
 
+import { appendFileSync } from 'node:fs';
 import { supabase } from './lib/supabaseAdmin.js';
 import { env } from './lib/config.js';
 import { sendTelegramMessage } from './lib/telegram.js';
 import { redactSecrets } from './lib/redact.js';
+import { fetchWithRetry } from './lib/fetchWithRetry.js';
 import { GROQ_ENHANCEMENT_MODEL } from '../lib/groqModels.js';
+
+/** Components whose failure turns the run red, with the name used in the alarm. */
+const CRITICAL_COMPONENTS = {
+  supabase: 'Supabase',
+  firecrawl: 'Firecrawl',
+  groq: 'Groq AI',
+  telegram: 'Telegram Bot',
+};
+
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Upstream error text for the report: a whole HTML error page would exceed Telegram's limit. */
+const reportError = (value) => escapeHtml(String(value ?? '').slice(0, 300));
 
 /**
  * Check Supabase connection and get stats
@@ -61,7 +77,7 @@ async function checkFirecrawl() {
     console.log('🔍 Checking Firecrawl API...');
     
     // Test API with a simple request
-    const response = await fetch('https://api.firecrawl.dev/v1/scrape', {
+    const response = await fetchWithRetry('https://api.firecrawl.dev/v1/scrape', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -71,11 +87,26 @@ async function checkFirecrawl() {
         url: 'https://example.com',
         formats: ['markdown']
       })
-    });
+    }, { timeoutMs: 45000 });
     
-    // Check if we get a valid response (even if it's rate limited, key is valid)
     if (response.status === 401 || response.status === 403) {
       throw new Error('API key invalid or unauthorized');
+    }
+
+    // Firecrawl answers 402, and sometimes 429, when the credits are used up.
+    const body = response.ok ? '' : await response.text().catch(() => '');
+    if (response.status === 402 || (response.status === 429 && /credit|quota/i.test(body))) {
+      throw new Error(`Credits exhausted (HTTP ${response.status})`);
+    }
+
+    // A plain rate limit means the key works and the service is up.
+    if (response.status === 429) {
+      console.warn('⚠️ Firecrawl API: rate limited');
+      return { status: 'degraded', error: 'Rate limited (HTTP 429)' };
+    }
+
+    if (!response.ok) {
+      throw new Error(`Firecrawl API returned HTTP ${response.status}`);
     }
     
     console.log('✅ Firecrawl API: OK');
@@ -100,7 +131,7 @@ async function checkGroq() {
     console.log('🔍 Checking Groq API...');
     
     // Test API with a simple completion request
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const response = await fetchWithRetry('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -117,7 +148,13 @@ async function checkGroq() {
       throw new Error('API key invalid or unauthorized');
     }
 
-    // Any non-2xx is unhealthy. Checking only 401/403 meant a 404 ("the model
+    // The pipelines share this quota, so a busy moment is not an outage.
+    if (response.status === 429) {
+      console.warn('⚠️ Groq API: rate limited');
+      return { status: 'degraded', error: 'Rate limited (HTTP 429)' };
+    }
+
+    // Any other non-2xx is unhealthy. Checking only 401/403 meant a 404 ("the model
     // does not exist") reported healthy — which is why this check stayed green
     // through the 2026-08-16 decommission that broke the scraper.
     if (!response.ok) {
@@ -148,7 +185,7 @@ async function checkTelegram() {
   try {
     console.log('🔍 Checking Telegram Bot...');
     
-    const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getMe`);
+    const response = await fetchWithRetry(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getMe`);
     
     if (!response.ok) {
       throw new Error(`Telegram API error: ${response.status}`);
@@ -199,26 +236,19 @@ async function checkVercelStatus() {
   try {
     console.log('🔍 Checking Vercel status...');
     
-    const response = await fetch('https://www.vercel-status.com/history.rss');
+    // Current status only. The history feed also lists resolved incidents, which
+    // kept this report on "problem detected" every day.
+    const response = await fetchWithRetry('https://www.vercel-status.com/api/v2/status.json');
     if (!response.ok) {
-      throw new Error(`RSS fetch error: ${response.status}`);
+      throw new Error(`Status fetch error: ${response.status}`);
     }
     
-    const rssText = await response.text();
-    
-    // Quick check: look for recent incidents in RSS
-    const hasRecentIncidents = rssText.includes('Investigating') || 
-                               rssText.includes('Identified') ||
-                               rssText.includes('Monitoring');
-    
-    // Extract most recent incident title if exists
-    const titleMatch = rssText.match(/<title>(?!Vercel Status)(.*?)<\/title>/);
-    const recentIncident = titleMatch ? titleMatch[1] : null;
+    const { status } = await response.json();
     
     console.log('✅ Vercel Status: OK');
     return {
-      status: hasRecentIncidents ? 'degraded' : 'healthy',
-      recentIncident: recentIncident || 'No recent incidents',
+      status: status.indicator === 'none' ? 'healthy' : 'degraded',
+      description: status.description,
       statusPage: 'https://www.vercel-status.com'
     };
   } catch (error) {
@@ -251,7 +281,7 @@ function generateReport(checks) {
     report += `⏰ Son haber: ${new Date(checks.supabase.lastArticle).toLocaleString('tr-TR')}\n`;
   } else {
     report += `❌ Durum: Bağlantı hatası\n`;
-    report += `🔍 Hata: ${checks.supabase.error}\n`;
+    report += `🔍 Hata: ${reportError(checks.supabase.error)}\n`;
   }
   report += `\n`;
   
@@ -259,9 +289,12 @@ function generateReport(checks) {
   report += `<b>🌐 Firecrawl API</b>\n`;
   if (checks.firecrawl.status === 'healthy') {
     report += `✅ Durum: Aktif\n`;
+  } else if (checks.firecrawl.status === 'degraded') {
+    report += `⚠️ Durum: Aktif, istek sınırına takıldı\n`;
+    report += `🔍 ${reportError(checks.firecrawl.error)}\n`;
   } else {
     report += `❌ Durum: Hata\n`;
-    report += `🔍 Hata: ${checks.firecrawl.error}\n`;
+    report += `🔍 Hata: ${reportError(checks.firecrawl.error)}\n`;
   }
   report += `\n`;
   
@@ -269,9 +302,12 @@ function generateReport(checks) {
   report += `<b>🤖 Groq AI API</b>\n`;
   if (checks.groq.status === 'healthy') {
     report += `✅ Durum: Aktif\n`;
+  } else if (checks.groq.status === 'degraded') {
+    report += `⚠️ Durum: Aktif, istek sınırına takıldı\n`;
+    report += `🔍 ${reportError(checks.groq.error)}\n`;
   } else {
     report += `❌ Durum: Hata\n`;
-    report += `🔍 Hata: ${checks.groq.error}\n`;
+    report += `🔍 Hata: ${reportError(checks.groq.error)}\n`;
   }
   report += `\n`;
   
@@ -282,14 +318,14 @@ function generateReport(checks) {
     report += `🤖 Bot: @${checks.telegram.botName}\n`;
   } else {
     report += `❌ Durum: Hata\n`;
-    report += `🔍 Hata: ${checks.telegram.error}\n`;
+    report += `🔍 Hata: ${reportError(checks.telegram.error)}\n`;
   }
   report += `\n`;
   
   // GitHub Actions
   report += `<b>🔄 GitHub Actions</b>\n`;
   report += `✅ Durum: Aktif\n`;
-  report += `⏰ Çalışma: Pazartesi-Cuma 09:30, 13:00, 16:00 UTC\n`;
+  report += `⏰ Çalışma: Pazartesi-Cuma 13:00, 15:00 UTC\n`;
   report += `\n`;
   
   // Vercel Status
@@ -298,10 +334,10 @@ function generateReport(checks) {
     report += `✅ Durum: Tüm sistemler çalışıyor\n`;
   } else if (checks.vercel.status === 'degraded') {
     report += `⚠️ Durum: Sorun tespit edildi\n`;
-    report += `📋 Son olay: ${checks.vercel.recentIncident}\n`;
+    report += `📋 Olay: ${escapeHtml(checks.vercel.description)}\n`;
   } else {
     report += `❓ Durum: Bilinmiyor\n`;
-    report += `🔍 Hata: ${checks.vercel.error}\n`;
+    report += `🔍 Hata: ${reportError(checks.vercel.error)}\n`;
   }
   report += `🔗 <a href="${checks.vercel.statusPage || 'https://www.vercel-status.com'}">Status Page</a>\n`;
   report += `\n`;
@@ -345,24 +381,33 @@ async function runHealthCheck() {
     // Generate report
     const report = generateReport(checks);
     
-    // Send to Telegram
-    console.log('\n📤 Sending report to Telegram...');
-    await sendTelegramMessage(report);
-    console.log('✅ Report sent successfully!\n');
-    
-    // Print report to console
-    console.log('📊 HEALTH CHECK REPORT:');
+    // Print first: the log must hold the report even when Telegram is down.
+    console.log('\n📊 HEALTH CHECK REPORT:');
     console.log('='.repeat(60));
     console.log(report.replace(/<[^>]*>/g, '')); // Remove HTML tags for console
     console.log('='.repeat(60));
     
-    // Exit with appropriate code
-    // Only fail if CRITICAL systems are unhealthy (not degraded)
-    // Vercel degraded is just a warning, not a critical failure
-    const criticalSystems = [checks.supabase, checks.firecrawl, checks.groq, checks.telegram];
-    const criticalFailure = criticalSystems.some(check => check.status === 'unhealthy');
+    console.log('\n📤 Sending report to Telegram...');
+    try {
+      await sendTelegramMessage(report);
+      console.log('✅ Report sent successfully!\n');
+    } catch (error) {
+      console.error('❌ Report could not be sent:', redactSecrets(error.message));
+      checks.telegram = { status: 'unhealthy' };
+    }
     
-    process.exit(criticalFailure ? 1 : 0);
+    // Only fail if CRITICAL systems are unhealthy. Degraded (rate limited, or a
+    // Vercel incident) is a warning in the report.
+    const failed = Object.keys(CRITICAL_COMPONENTS)
+      .filter((key) => checks[key].status === 'unhealthy')
+      .map((key) => CRITICAL_COMPONENTS[key]);
+    
+    // The workflow's alarm message names these components.
+    if (failed.length > 0 && process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `failed=${failed.join(', ')}\n`);
+    }
+    
+    process.exit(failed.length > 0 ? 1 : 0);
     
   } catch (error) {
     console.error('💥 Fatal error during health check:', redactSecrets(error));
