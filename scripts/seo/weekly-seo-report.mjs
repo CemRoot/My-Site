@@ -13,6 +13,7 @@
  */
 
 import { load } from 'cheerio/slim';
+import { fetchWithRetry } from '../lib/fetchWithRetry.js';
 import { supabase } from '../lib/supabaseAdmin.js';
 import { notifyTelegram } from '../lib/telegram.js';
 import { SITE_URL } from '../../lib/seo/siteMeta.js';
@@ -25,13 +26,13 @@ const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const day = (offset) => new Date(Date.now() - offset * 86400_000).toISOString().slice(0, 10);
 
 async function crawlHealth() {
-  const xml = await (await fetch(`${SITE_URL}/sitemap.xml`, { headers: { 'user-agent': UA } })).text();
+  const xml = await (await fetchWithRetry(`${SITE_URL}/sitemap.xml`, { headers: { 'user-agent': UA } })).text();
   const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const problems = [];
 
   for (const url of urls) {
     try {
-      const response = await fetch(url, { headers: { 'user-agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+      const response = await fetchWithRetry(url, { headers: { 'user-agent': UA }, redirect: 'manual' });
       if (response.status !== 200) {
         problems.push(`${url} → HTTP ${response.status}`);
         continue;
