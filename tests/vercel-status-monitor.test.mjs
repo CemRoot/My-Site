@@ -26,7 +26,7 @@ ${escapeXml(updates.join(' '))}      </description>
 </item></channel></rss>`;
 
 /** Run the real monitor against one feed; returns the Telegram messages it sent. */
-function runMonitor(incident) {
+function runMonitor(incident, notifiedLookup = [404, { code: 'PGRST205', message: 'Could not find the table' }]) {
   const dir = mkdtempSync(join(tmpdir(), 'vercel-monitor-'));
   const log = join(dir, 'fetch.log');
   writeFileSync(log, '');
@@ -41,7 +41,7 @@ function runMonitor(incident) {
           FETCH_STUB: JSON.stringify({
             'history.rss': [[200, feed(incident)]],
             '/sendMessage': [[200, { ok: true, result: {} }]],
-            'supabase.test': [[404, { code: 'PGRST205', message: 'Could not find the table' }]],
+            'supabase.test': [notifiedLookup],
           }),
           FETCH_LOG: log,
           NEXT_PUBLIC_SUPABASE_URL: 'https://supabase.test',
@@ -80,6 +80,11 @@ describe('vercel status monitor', { concurrency: true }, () => {
     const messages = await runMonitor({ hoursAgo: 0.1, updates: [update('Resolved', 'Fixed.')] });
     assert.equal(messages.length, 1);
     assert.match(messages[0], /Status: <b>Resolved<\/b>/);
+  });
+
+  test('does not report an incident twice', async () => {
+    const incident = { hoursAgo: 1, updates: [update('Monitoring', 'Still watching.')] };
+    assert.deepEqual(await runMonitor(incident, [200, { id: 1 }]), []);
   });
 
   test('ignores an incident outside the window', async () => {
