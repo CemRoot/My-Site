@@ -8,14 +8,19 @@
  * Run: node scripts/vercel-status-monitor.js
  */
 
+import { load } from 'cheerio/slim';
 import { parseStringPromise } from 'xml2js';
 import { supabase } from './lib/supabaseAdmin.js';
 import { sendTelegramMessage } from './lib/telegram.js';
 import { fetchWithRetry } from './lib/fetchWithRetry.js';
+import telegramHtml from './ci/telegram-html-escape.cjs';
+
+const { escapeTelegramHtml } = telegramHtml;
 
 const CONFIG = {
   VERCEL_STATUS_RSS: 'https://www.vercel-status.com/history.rss',
-  CHECK_HOURS: 1,
+  // The workflow runs every 5 hours; the extra hour covers a late start.
+  CHECK_HOURS: 6,
 };
 
 /**
@@ -46,6 +51,9 @@ async function fetchVercelStatus() {
   }
 }
 
+/** Collapse whitespace, including the non-breaking kind. */
+const cleanText = (text) => text.replace(/\s+/g, ' ').trim();
+
 /**
  * Parse incident from RSS item
  */
@@ -59,25 +67,20 @@ function parseIncident(item) {
     // Extract incident ID from link
     const incidentId = link.split('/').pop() || '';
     
-    // Parse description HTML to extract status updates
-    const statusMatches = description.match(/<p><small>([^<]+)<\/small><br><strong>([^<]+)<\/strong> - ([^<]+)<\/p>/g);
-    
-    const updates = [];
-    if (statusMatches) {
-      statusMatches.forEach(match => {
-        const dateMatch = match.match(/<small>([^<]+)<\/small>/);
-        const statusMatch = match.match(/<strong>([^<]+)<\/strong>/);
-        const messageMatch = match.match(/<\/strong> - ([^<]+)<\/p>/);
-        
-        if (dateMatch && statusMatch && messageMatch) {
-          updates.push({
-            date: dateMatch[1],
-            status: statusMatch[1],
-            message: messageMatch[1].replace(/<[^>]*>/g, '').trim()
-          });
-        }
-      });
-    }
+    // Each update is one <p>: <small>date</small><br><strong>status</strong> - text.
+    // The date holds nested <var> tags, so read it as HTML instead of with a regex.
+    const $ = load(description);
+    const updates = $('p')
+      .toArray()
+      .map((element) => {
+        const paragraph = $(element);
+        const date = cleanText(paragraph.find('small').first().text());
+        const status = cleanText(paragraph.find('strong').first().text());
+        paragraph.find('small').first().remove();
+        paragraph.find('strong').first().remove();
+        return { date, status, message: cleanText(paragraph.text()).replace(/^- /, '') };
+      })
+      .filter((update) => update.status);
     
     return {
       id: incidentId,
@@ -152,20 +155,20 @@ function formatIncidentMessage(incident) {
   const emoji = statusEmoji[incident.latestStatus] || '⚠️';
   
   let message = `${emoji} <b>VERCEL STATUS ALERT</b>\n\n`;
-  message += `📋 <b>${incident.title}</b>\n\n`;
-  message += `🔴 Status: <b>${incident.latestStatus}</b>\n`;
+  message += `📋 <b>${escapeTelegramHtml(incident.title)}</b>\n\n`;
+  message += `🔴 Status: <b>${escapeTelegramHtml(incident.latestStatus)}</b>\n`;
   message += `📅 ${incident.pubDate.toLocaleString('tr-TR')}\n\n`;
   
   // Add latest update
   if (incident.latestUpdate) {
-    message += `💬 <i>${incident.latestUpdate}</i>\n\n`;
+    message += `💬 <i>${escapeTelegramHtml(incident.latestUpdate)}</i>\n\n`;
   }
   
   // Add recent updates (max 3)
   if (incident.updates.length > 1) {
     message += `<b>📜 Son Güncellemeler:</b>\n`;
     incident.updates.slice(0, 3).forEach(update => {
-      message += `• ${update.date} - <b>${update.status}</b>\n`;
+      message += `• ${escapeTelegramHtml(update.date)} - <b>${escapeTelegramHtml(update.status)}</b>\n`;
     });
     message += '\n';
   }

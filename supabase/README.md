@@ -34,6 +34,13 @@ curl -s "${NEXT_PUBLIC_SUPABASE_URL}/rest/v1/chat_history?select=id&limit=1" \
 
 Server-side routes that use `SUPABASE_SERVICE_ROLE_KEY` are unaffected (service role bypasses RLS).
 
+## Apply Vercel monitor migration
+
+The migration `migrations/20261225203000_vercel_status_notifications.sql` creates the table where `scripts/vercel-status-monitor.js` records the incidents it already reported. Until it is applied, the monitor still works but can report an incident more than once.
+
+1. Open Supabase Dashboard → **SQL Editor**
+2. Paste and run the full contents of that migration file
+
 ## Leftover: `newsletter_subscribers`
 
 App code for newsletter signup (`api/newsletter.js`, `NewsletterSignup`) was removed in P3 cleanup. No runtime path writes to `newsletter_subscribers` anymore.

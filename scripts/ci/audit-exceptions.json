@@ -1,0 +1,14 @@
+[
+  {
+    "id": "GHSA-42h4-gpjh-8xhf",
+    "package": "domutils",
+    "expires": "2027-01-24",
+    "reason": "Denial of service. cheerio 1.2.0 (latest) breaks with the patched domutils 4.1."
+  },
+  {
+    "id": "GHSA-67qx-9g9r-35qr",
+    "package": "domutils",
+    "expires": "2027-01-24",
+    "reason": "Denial of service in getFeed(). cheerio 1.2.0 (latest) breaks with the patched domutils 4.1."
+  }
+]

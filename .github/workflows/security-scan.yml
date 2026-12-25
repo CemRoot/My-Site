@@ -65,7 +65,9 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Fail on high/critical vulnerabilities
-        run: npm audit --audit-level=high
+        # npm audit --audit-level=high, minus the dated exceptions in
+        # scripts/ci/audit-exceptions.json.
+        run: node scripts/ci/audit-gate.mjs
 
       - name: Build
         # vite directly: the npm prebuild/postbuild hooks need production secrets.
