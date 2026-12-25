@@ -3,7 +3,8 @@
  * scripted replies so the script is exercised end to end without a network.
  *
  * FETCH_STUB  JSON: { "<url substring>": [reply, …] }. A reply is "throw" or
- *             [status, body]. Replies are used in order; the last one repeats.
+ *             [status, body]; a string body is sent as is, anything else as JSON.
+ *             Replies are used in order; the last one repeats.
  * FETCH_LOG   file that receives one JSON line per call.
  */
 import { appendFileSync } from 'node:fs';
@@ -25,7 +26,7 @@ globalThis.fetch = async (input, init = {}) => {
     throw new TypeError('fetch failed', { cause });
   }
   const [status, body] = reply;
-  return new Response(body === undefined ? null : JSON.stringify(body), {
+  return new Response(body === undefined || typeof body === 'string' ? body : JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json', 'content-range': '0-0/318' },
   });
